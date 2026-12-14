@@ -59,6 +59,11 @@ public static class CommandLine
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string[] standard = name == "agy" ? new[]{ Path.Combine(home,@"agy\bin") }
+            : name == "git" ? new[]{
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Git\cmd"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Git\bin"),
+                Path.Combine(home,@"Programs\Git\cmd")
+            }
             : new[]{ Path.Combine(home,@"Programs\OpenAI\Codex\bin") };
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(standard))
         {
@@ -94,10 +99,14 @@ public static class CommandLine
         return Regex.Replace(value, @"(?i)\b(?:sk-|AIza)[a-z0-9_-]{8,}|(?:bearer|token|api[_-]?key|password|authorization)\s*[:= ]+[^,\r\n]+","[已隐藏]");
     }
 
+    public static bool IsQuotaError(string text) =>
+        !string.IsNullOrEmpty(text) && Regex.IsMatch(text,
+            @"(?i)quota|rate[\s_-]*limit|usage[\s_-]*limit|too many requests|\b429\b|\b402\b|insufficient[\s_-]*(?:quota|balance)|credit|billing|balance|exhausted|额度|配额|限额|余额");
+
     static string Failure(string error, string output)
     {
         var lines = Redact(error + "\n" + output).Split(new[]{'\r','\n'}, StringSplitOptions.RemoveEmptyEntries);
-        var detail = lines.LastOrDefault(line => Regex.IsMatch(line, "(?i)error|failed|quota|unauthorized|denied|invalid|登录|错误|超时|限额|permission|not found|429|blocked"));
+        var detail = lines.LastOrDefault(line => Regex.IsMatch(line, @"(?i)error|failed|quota|rate[\s_-]*limit|usage[\s_-]*limit|too many requests|exhausted|credit|billing|unauthorized|denied|invalid|登录|错误|超时|限额|额度|配额|permission|not found|429|blocked"));
         return Session.Clip(detail ?? lines.LastOrDefault() ?? "未返回诊断信息。请检查登录、权限及网络状态。", 500);
     }
 
@@ -135,21 +144,23 @@ public static class CommandLine
     }
 
     public static Task<string> Invoke(Stage stage, string directory, string prompt, int timeout,
-        TimeSpan runRemaining, bool approveTools, Action<string> progress, CancellationToken stop)
-        => Task.Run(() => Run(stage,directory,prompt,timeout,runRemaining,approveTools,progress,stop),stop);
+        TimeSpan runRemaining, bool approveTools, Action<string> progress, CancellationToken stop, string actor=null, TimeSpan? idleLimit=null, string model=null)
+        => Task.Run(() => Run(stage,directory,prompt,timeout,runRemaining,approveTools,progress,stop,actor,idleLimit,model),stop);
 
     static string Run(Stage stage, string directory, string prompt, int timeout,
-        TimeSpan runRemaining, bool approveTools, Action<string> progress, CancellationToken stop)
+        TimeSpan runRemaining, bool approveTools, Action<string> progress, CancellationToken stop, string actor=null, TimeSpan? idleLimit=null, string model=null)
     {
-        bool work = stage == Stage.Work;
-        string tool = work ? "agy" : "codex";
+        bool writing=stage==Stage.Work;
+        bool work=actor==null?writing:actor=="Antigravity";
+        string tool=work?"agy":"codex";
         string exe = Find(tool) ?? throw new FileNotFoundException("未找到 " + tool + ".exe，请检查 PATH。");
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("项目目录已移动或不可访问。");
         string result = Path.Combine(Path.GetTempPath(), "cyanhem-" + Guid.NewGuid().ToString("N") + ".txt");
+        string modelFlag = string.IsNullOrWhiteSpace(model) ? "" : " --model " + Argument(model.Trim());
         string flags = work
-            ? "--mode accept-edits --disable-slash-commands --output-format text --print "
-                + Argument(prompt) + (approveTools ? " --dangerously-skip-permissions" : "")
-            : "exec --sandbox read-only --skip-git-repo-check --ephemeral --color never -C " + Argument(directory) + " -o " + Argument(result) + " -";
+            ? (writing?"--mode accept-edits":"--mode plan --sandbox")+modelFlag+" --disable-slash-commands --output-format text --print "
+                + Argument(prompt) + (writing && approveTools ? " --dangerously-skip-permissions" : "")
+            : "exec --sandbox "+(writing?"workspace-write":"read-only")+modelFlag+" --skip-git-repo-check --ephemeral --color never -C " + Argument(directory) + " -o " + Argument(result) + " -";
         if (exe.Length + flags.Length > 28000)
             throw new InvalidOperationException("命令过长。请精简任务目标或补充说明后重试。");
         var spec = new ProcessStartInfo(exe,flags)
@@ -191,8 +202,9 @@ public static class CommandLine
                     {
                         byte[] input=Utf8.GetBytes(prompt);
                         child.StandardInput.BaseStream.Write(input,0,input.Length);
+                        child.StandardInput.BaseStream.Flush();
                     }
-                    child.StandardInput.Close();
+                    child.StandardInput.BaseStream.Close();
                 }
                 catch(IOException) when(child.HasExited || stop.IsCancellationRequested) { }
             });
@@ -207,10 +219,12 @@ public static class CommandLine
                     throw new TimeoutException("本次自动协作达到设置的运行时限。");
                 }
                 double idleSeconds = (Stopwatch.GetTimestamp()-Interlocked.Read(ref activity))/(double)Stopwatch.Frequency;
-                if (idleSeconds >= TimeSpan.FromMinutes(timeout).TotalSeconds)
+                double maxIdle = (idleLimit ?? TimeSpan.FromMinutes(Math.Max(1, timeout))).TotalSeconds;
+                if (idleSeconds >= maxIdle)
                 {
-                    group.Dispose(); child.WaitForExit();
-                    throw new TimeoutException("命令行 " + timeout + " 分钟没有新输出，已自动停止。");
+                    group.Dispose(); child.WaitForExit(3000);
+                    string label = idleLimit.HasValue ? Math.Round(idleLimit.Value.TotalSeconds, 1) + " 秒" : timeout + " 分钟";
+                    throw new TimeoutException("命令行 " + label + "没有新输出，已自动停止。");
                 }
             }
             stop.ThrowIfCancellationRequested();
@@ -232,7 +246,7 @@ public static class CommandLine
         }
     }
 
-    public static Task<Tuple<int,string>> Test(string directory,string command,TimeSpan remaining,CancellationToken token)
+    public static Task<Tuple<int,string>> Test(string directory,string command,TimeSpan remaining,CancellationToken token,TimeSpan? idleLimit=null)
         => Task.Run(() =>
     {
         if(string.IsNullOrWhiteSpace(command))throw new InvalidOperationException("本地验证命令为空。");
@@ -252,13 +266,28 @@ public static class CommandLine
         group.Attach(child);
         using var registration=token.Register(group.Dispose);
         child.StandardInput.Close();
-        var output=Task.Run(()=>ReadAll(child.StandardOutput,true,()=>{},null));
-        var errors=Task.Run(()=>ReadAll(child.StandardError,true,()=>{},null));
+        long activity=Stopwatch.GetTimestamp();
+        void Touch()=>Interlocked.Exchange(ref activity,Stopwatch.GetTimestamp());
+        var output=Task.Run(()=>ReadAll(child.StandardOutput,true,Touch,null));
+        var errors=Task.Run(()=>ReadAll(child.StandardError,true,Touch,null));
         var timer=Stopwatch.StartNew();
         while(!child.WaitForExit(300))
         {
             token.ThrowIfCancellationRequested();
-            if(timer.Elapsed>=remaining)throw new TimeoutException("本地验证超时。");
+            if(timer.Elapsed>=remaining)
+            {
+                group.Dispose(); child.WaitForExit(3000);
+                throw new TimeoutException("本地验证超时。");
+            }
+            if(idleLimit.HasValue)
+            {
+                double idleSeconds=(Stopwatch.GetTimestamp()-Interlocked.Read(ref activity))/(double)Stopwatch.Frequency;
+                if(idleSeconds>=idleLimit.Value.TotalSeconds)
+                {
+                    group.Dispose(); child.WaitForExit(3000);
+                    throw new TimeoutException("本地验证长时间没有新输出，已自动停止。");
+                }
+            }
         }
         token.ThrowIfCancellationRequested();
         group.Dispose();
@@ -266,17 +295,56 @@ public static class CommandLine
         return Tuple.Create(child.ExitCode,Redact((output.Result+"\n"+errors.Result).Trim()));
     },token);
 
-    public static async Task<string> Preview(Stage next, int round, CancellationToken cancel)
+    public static async Task<string> Preview(Session session, Stage next, CancellationToken cancel)
     {
-        await Task.Delay(2100, cancel);
+        if(!session.Adaptive)
+        {
+            await Task.Delay(900, cancel);
+            return next switch
+            {
+                Stage.Plan => "PLAN\nAC1 | 切换筛选后保留任务顺序\nAC2 | 筛选结果为空时给出提示\nSTEPS\n1. 为任务列表增加完成状态筛选，默认展示全部。\n2. 切换筛选后保留原顺序，补充空列表测试。",
+                Stage.Work when session.Round == 1 => "已模拟完成筛选逻辑和三个切换按钮。验证了全部、已完成和未完成三种筛选结果。",
+                Stage.Work => "已模拟补充空状态，并对没有匹配项的列表添加回归测试。四种场景均已覆盖。",
+                Stage.Review when session.Round == 1 => "REVISE\nAC1 | OK | 筛选顺序符合预期\nAC2 | FIX | 空列表缺少提示，请补充测试。",
+                Stage.Audit => "PASS\nAC1 | OK | 独立复核了三种筛选与顺序\nAC2 | OK | 空结果和恢复列表两条路径均已覆盖",
+                _ => "PASS\nAC1 | OK | 顺序测试通过\nAC2 | OK | 补齐空状态和回归测试"
+            };
+        }
+        await Task.Delay(750, cancel);
+        string lead=session.Lead();
+        string partner=session.Partner();
+        string m1Owner=session.Dynamic?lead:partner;
+        string m1Tag=Session.TagOf(m1Owner);
+        string m2Tag=Session.TagOf(partner);
         return next switch
         {
-            Stage.Plan => "PLAN\nAC1 | 切换筛选后保留任务顺序\nAC2 | 筛选结果为空时给出提示\nSTEPS\n1. 为任务列表增加完成状态筛选，默认展示全部。\n2. 切换筛选后保留原顺序，补充空列表测试。\n\n验收条件\n能切换「全部 / 已完成 / 未完成」，没有匹配项时显示空状态。",
-            Stage.Work when round == 1 => "已模拟完成筛选逻辑和三个切换按钮。验证了全部、已完成和未完成三种筛选结果。",
-            Stage.Work => "已模拟补充空状态，并对没有匹配项的列表添加回归测试。四种场景均已覆盖。",
-            Stage.Review when round == 1 => "REVISE\nAC1 | OK | 筛选顺序符合预期\nAC2 | FIX | 空列表缺少提示，请补充测试。",
-            Stage.Audit => "PASS\nAC1 | OK | 独立复核了三种筛选与顺序\nAC2 | OK | 空结果和恢复列表两条路径均已覆盖",
-            _ => "PASS\nAC1 | OK | 顺序测试通过\nAC2 | OK | 补齐空状态和回归测试"
+            Stage.Plan when session.Response=="" && session.Revision==0 =>
+                $"PLAN\nAC1 | M1 | {m1Tag} | 筛选规则与排序逻辑 | 切换全部、已完成、未完成筛选时保留原始任务顺序\nAC2 | M2 | {m2Tag} | 界面交互与空状态 | 筛选结果为空时展示空状态文案与重置入口\nSTEPS\nM1: 新增状态筛选纯函数与单元测试，保持原有排序与存储格式。\nM2: 接入界面筛选栏、空状态提示与重置按钮，并补充界面验证。",
+            Stage.Plan when session.Response=="" =>
+                $"PLAN\nAC1 | M1 | {m1Tag} | 筛选规则与排序逻辑 | 切换全部、已完成、未完成筛选时保留原始任务顺序\nAC2 | M2 | {m2Tag} | 界面交互与空状态 | 落实补充要求并展示空状态文案与一键重置\nSTEPS\nM1: 按最新要求核对筛选逻辑与排序稳定性，补充边界测试。\nM2: 落实用户退回意见，完善空状态提示、重置交互与渲染检查。",
+            Stage.Plan =>
+                $"PLAN\nAC1 | M1 | {m1Tag} | 筛选规则与排序逻辑 | 切换全部、已完成、未完成筛选时保留原始顺序并覆盖空集合\nAC2 | M2 | {m2Tag} | 界面交互与空状态 | 筛选结果为空时展示空状态文案、一键重置与视觉校验\nSTEPS\n裁决说明：采纳 {partner} 关于空集合边界和一键重置路径的建议，保留 M1/M2 分工。\nM1: {m1Owner} 实现纯函数筛选、空集合边界和排序回归测试。\nM2: {partner} 实现筛选条、空状态提示、一键重置及渲染截图核验。",
+            Stage.Challenge =>
+                "CHANGE\n建议在 M1 明确空集合边界测试，在 M2 补充空状态一键重置按钮，并在视觉验收时以渲染截图为准。",
+            Stage.Work when session.Current==1 =>
+                $"已模拟由 {m1Owner} 完成 M1：新增 FilterTasks 筛选函数，保持输入顺序并覆盖空集合，排序单元测试全部通过。",
+            Stage.Work when session.Reworks==0 =>
+                $"已模拟由 {partner} 完成 M2：接入全部 / 已完成 / 未完成筛选栏与空状态提示文案，常规切换验证通过。",
+            Stage.Work =>
+                $"已模拟由 {partner} 完成 M2 返工：为空状态补充一键重置按钮，重新生成空状态渲染截图并补齐回归测试。",
+            Stage.Review when session.Current==1 =>
+                "PASS\nAC1 | OK | 已独立检查筛选逻辑与排序测试，三种筛选及空集合均符合预期。",
+            Stage.Review when session.Reworks==0 =>
+                "PASS\nAC2 | OK | 筛选切换与空状态文案已就位，转入专项界面复核。",
+            Stage.Review =>
+                "PASS\nAC2 | OK | 已检查更新后的空状态渲染截图与重置回归测试，一键重置可恢复全部列表。",
+            Stage.Special when session.Reworks==0 =>
+                "REVISE\nAC1 | OK | 筛选排序与空集合逻辑完整。\nAC2 | FIX | 实际查看空状态渲染截图发现缺少一键重置按钮，请返回 M2 补齐并重拍截图验证。",
+            Stage.Special =>
+                "PASS\nAC1 | OK | 排序与空集合边界专项复核通过。\nAC2 | OK | 已查看更新后的空状态渲染截图，文案、重置按钮和对齐均正常。",
+            Stage.Audit =>
+                "PASS\nAC1 | OK | 独立终审确认排序稳定、存储格式保持不变。\nAC2 | OK | 独立终审核对空状态截图、一键重置与回归测试全部通过。",
+            _ => "PASS\nAC1 | OK | 核对通过\nAC2 | OK | 核对通过"
         };
     }
 }

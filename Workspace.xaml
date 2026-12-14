@@ -37,6 +37,65 @@
       <Setter Property="CaretBrush" Value="#78E7E0"/><Setter Property="SelectionBrush" Value="#428396"/>
       <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="4"/>
     </Style>
+    <Style TargetType="PasswordBox">
+      <Setter Property="Background" Value="#202A34"/><Setter Property="Foreground" Value="#E8F1F7"/>
+      <Setter Property="CaretBrush" Value="#78E7E0"/><Setter Property="SelectionBrush" Value="#428396"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="6"/>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#D7E2E9"/>
+      <Setter Property="Background" Value="#141D25"/>
+      <Setter Property="Padding" Value="11,7"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="ItemBox" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6" Margin="3,1">
+            <ContentPresenter/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemBox" Property="Background" Value="#1F343D"/><Setter Property="Foreground" Value="#AAF0E8"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemBox" Property="Background" Value="#1A3A44"/><Setter Property="Foreground" Value="#9EF0E8"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#E8F1F7"/>
+      <Setter Property="Background" Value="#1B2630"/>
+      <Setter Property="BorderBrush" Value="#324350"/>
+      <Setter Property="Padding" Value="11,6"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="Chrome" Background="#1B2630" BorderBrush="#324350" BorderThickness="1" CornerRadius="8">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
+                      <Path Grid.Column="1" Data="M 0,0 L 4,4 L 8,0" Stroke="#8FCAD1" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#78E7E0"/></Trigger>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#78E7E0"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="11,6,26,6" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+            <Popup x:Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+              <Border Margin="0,4,0,0" MinWidth="{TemplateBinding ActualWidth}" Background="#141D25" BorderBrush="#324350" BorderThickness="1" CornerRadius="9" Padding="2">
+                <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                  <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#ACBBC8"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
     <Style TargetType="ScrollBar">
       <Style.Triggers>
@@ -82,7 +141,7 @@
           <Button x:Name="DemoButton" Background="Transparent" BorderBrush="Transparent"><StackPanel Orientation="Horizontal" Width="155"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE768;" Margin="0,3,13,0"/><TextBlock Text="本地演示"/></StackPanel></Button>
           <Button x:Name="SettingsButton" Background="Transparent" BorderBrush="Transparent"><StackPanel Orientation="Horizontal" Width="155"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Margin="0,3,13,0"/><TextBlock Text="运行设置"/></StackPanel></Button>
           <Border Style="{StaticResource Divider}"/>
-          <DockPanel Margin="10,17,10,0"><TextBlock DockPanel.Dock="Right" Text="v0.2.0" Foreground="#7F919F" FontFamily="Consolas"/><TextBlock Text="◉  本地工作区" Foreground="#98AAB9" FontSize="12"/></DockPanel>
+          <DockPanel Margin="10,17,10,0"><TextBlock DockPanel.Dock="Right" Text="v0.3.0" Foreground="#7F919F" FontFamily="Consolas"/><TextBlock Text="◉  本地工作区" Foreground="#98AAB9" FontSize="12"/></DockPanel>
         </StackPanel>
         <ListBox x:Name="SessionList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
       </DockPanel>
@@ -105,6 +164,9 @@
         <StackPanel><Button x:Name="OlderButton" HorizontalAlignment="Center"/><ItemsControl x:Name="Messages"/></StackPanel>
       </ScrollViewer>
       <StackPanel Grid.Row="2" Margin="22,10,22,16">
+        <Border x:Name="ApprovalBanner" Visibility="Collapsed" Background="#132930" BorderThickness="1" BorderBrush="#2C626C" CornerRadius="10" Padding="12,9" Margin="0,0,0,9">
+          <TextBlock Text="计划与分工待人工审阅  ·  未批准前不会修改项目文件，也不会发起模型调用。核对右侧里程碑树后，可点「批准并实施」，或输入修改意见点「退回修改」。" Foreground="#B9ECE6" FontSize="12" TextWrapping="Wrap"/>
+        </Border>
         <Border Background="#161E26" BorderThickness="1" BorderBrush="#33424D" CornerRadius="14" Padding="13,9,11,11">
           <StackPanel>
             <Grid>
@@ -128,6 +190,7 @@
     </Grid>
     <Border x:Name="DetailPane" Grid.Column="2" Background="#10161C" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Line}">
       <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="20,23">
+        <Button x:Name="HistoryTools" Content="项目记忆与检查点" Margin="0,0,0,14"/>
         <TextBlock Text="协作进度" FontSize="16" FontWeight="SemiBold"/>
         <DockPanel Margin="0,20,0,8"><Ellipse x:Name="StateDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,9,0"/><TextBlock x:Name="StateText" FontWeight="SemiBold"/></DockPanel>
         <TextBlock x:Name="PhaseText" Style="{StaticResource Body}"/>
@@ -178,13 +241,13 @@
               <Path Canvas.Left="341" Canvas.Top="32" Data="{StaticResource Glyph}" Width="48" Height="48" Stretch="Uniform" Stroke="{StaticResource Glow}" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
             </Canvas></Viewbox>
             <TextBlock Text="今天想完成什么？" FontWeight="SemiBold" FontSize="32" HorizontalAlignment="Center" Margin="0,12,0,9"/>
-            <TextBlock Text="Codex 规划与审阅，Antigravity 执行与修正。" Foreground="#AABCC7" FontSize="15" HorizontalAlignment="Center"/>
-            <Border Margin="0,29,0,0" Padding="1" CornerRadius="19">
+            <TextBlock Text="自由选择 A 指导 B（Codex / Antigravity / DeepSeek），协作规划、实施与交叉复审。" Foreground="#AABCC7" FontSize="15" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+            <Border Margin="0,19,0,0" Padding="1" CornerRadius="19">
               <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#518484" Offset="0"/><GradientStop Color="#354B57" Offset=".38"/><GradientStop Color="#313945" Offset="1"/></LinearGradientBrush></Border.Background>
               <Border Background="#151D25" Padding="17,16,17,15" CornerRadius="18">
                 <StackPanel>
                   <Grid>
-                    <TextBox x:Name="GoalBox" AcceptsReturn="True" MaxLength="5000" FontSize="16" Height="99" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    <TextBox x:Name="GoalBox" AcceptsReturn="True" MaxLength="5000" FontSize="16" Height="76" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
                     <TextBlock Text="写下目标、希望保留的内容和验收标准…" Foreground="#94A6B5" FontSize="16" Margin="5,4" IsHitTestVisible="False">
                       <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=GoalBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
@@ -196,6 +259,14 @@
                     </Button>
                   </DockPanel>
                   <Border Style="{StaticResource Divider}"/>
+                  <WrapPanel Margin="4,13,4,0" VerticalAlignment="Center">
+                    <TextBlock Text="合作模型" VerticalAlignment="Center" Foreground="#99BAC2" Margin="0,2,12,2"/>
+                    <TextBlock Text="指导方 (A)" VerticalAlignment="Center" Foreground="#B9CBD6" FontSize="12" Margin="0,2,8,2"/>
+                    <ComboBox x:Name="PrimaryModel" Width="134" Margin="0,2,10,2" ToolTip="负责规划、复审与终审的主导模型"/>
+                    <Button x:Name="SwapModelsButton" Content="指导  ⇄" Padding="10,5" FontSize="12" Margin="0,2,10,2" ToolTip="一键互换指导方与执行方"/>
+                    <TextBlock Text="执行方 (B)" VerticalAlignment="Center" Foreground="#B9CBD6" FontSize="12" Margin="0,2,8,2"/>
+                    <ComboBox x:Name="SecondaryModel" Width="134" Margin="0,2,0,2" ToolTip="负责评议与实施的协同模型"/>
+                  </WrapPanel>
                   <DockPanel Margin="4,12,4,0">
                     <CheckBox DockPanel.Dock="Right" x:Name="DeepMode" Content="独立终审" IsChecked="True" ToolTip="逐项复审通过后，开启全新只读会话再次核对"/>
                     <TextBlock Text="测试" VerticalAlignment="Center" Foreground="#99BAC2" Margin="0,0,12,0"/>
@@ -206,15 +277,37 @@
                       </TextBlock>
                     </Grid>
                   </DockPanel>
+                  <DockPanel Margin="4,14,4,0">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="12,0,0,0">
+                      <TextBlock Text="单次时限" Foreground="#99BAC2" VerticalAlignment="Center"/>
+                      <TextBox x:Name="Minutes" Width="60" Margin="10,0,6,0" HorizontalContentAlignment="Center" MaxLength="4" Background="#273641" Text="480" ToolTip="1–1440 分钟，等待人工审阅期间不计时"/>
+                      <TextBlock Text="分钟" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <WrapPanel VerticalAlignment="Center">
+                      <CheckBox x:Name="Gate" IsChecked="True" Content="人工审阅计划" Margin="0,2,20,2" VerticalAlignment="Center"/>
+                      <CheckBox x:Name="Dynamic" IsChecked="True" Content="动态分工" Margin="0,2,20,2" VerticalAlignment="Center" ToolTip="开启后 A 与 B 可按里程碑动态轮换实施并交叉复审；关闭则固定由 A 指导复审、B 负责实施"/>
+                      <CheckBox x:Name="Remember" IsChecked="True" Content="项目记忆" Margin="0,2,0,2" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                  </DockPanel>
+                  <Expander x:Name="AdvancedExpander" Header="高级协作设置" Margin="3,12,0,0" Foreground="#9FB7C7">
+                    <StackPanel Margin="3,12,0,0">
+                      <WrapPanel>
+                        <CheckBox x:Name="Points" Content="Git 检查点" Margin="0,2,0,2" ToolTip="保存已跟踪文件和未忽略的新文件，恢复到独立目录"/>
+                      </WrapPanel>
+                      <TextBlock x:Name="PointsWarning" Text="提示：Git 检查点会保存已跟踪文件及所有未被 .gitignore 忽略的新文件，启用前请确认目录中不含未忽略的密钥或隐私文件。" Foreground="#91A1AF" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,2"/>
+                      <DockPanel Margin="0,10,0,9"><TextBlock Text="分工偏好" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBox x:Name="Preferences" MaxLength="240" Background="#23313D" ToolTip="可填写 A 与 B 各自擅长领域和协作偏好"/></DockPanel>
+                      <WrapPanel><TextBlock Text="专项复核" VerticalAlignment="Center" Margin="0,2,12,2"/><CheckBox x:Name="Lens0" Content="功能" Margin="0,2,14,2"/><CheckBox x:Name="Lens1" Content="架构" Margin="0,2,14,2"/><CheckBox x:Name="Lens2" Content="测试" Margin="0,2,14,2"/><CheckBox x:Name="Lens3" Content="界面" Margin="0,2,14,2"/><CheckBox x:Name="Lens4" Content="回归" Margin="0,2,14,2"/></WrapPanel>
+                    </StackPanel>
+                  </Expander>
                 </StackPanel>
               </Border>
             </Border>
-            <TextBlock x:Name="NewInfo" Foreground="#91A5B4" HorizontalAlignment="Center" FontSize="12" Margin="0,14,0,28"/>
+            <TextBlock x:Name="NewInfo" Foreground="#91A5B4" HorizontalAlignment="Center" FontSize="12" Margin="0,12,0,19"/>
             <UniformGrid Columns="4">
-              <StackPanel Margin="13,0"><TextBlock FontSize="12" Foreground="#82DAD6" FontFamily="Consolas" Text="01  /  CODEX"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="规划" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="拆分可验证的目标" FontSize="12"/></StackPanel>
-              <StackPanel Margin="13,0"><TextBlock FontSize="12" Foreground="#A9B9FF" FontFamily="Consolas" Text="02  /  ANTIGRAVITY"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="实施" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="修改项目并运行测试" FontSize="12"/></StackPanel>
-              <StackPanel Margin="13,0"><TextBlock FontSize="12" Foreground="#82DAD6" FontFamily="Consolas" Text="03  /  CODEX"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="复审" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="逐项核实，按需返工" FontSize="12"/></StackPanel>
-              <StackPanel Margin="13,0"><TextBlock FontSize="12" Foreground="#82DAD6" FontFamily="Consolas" Text="04  /  CODEX"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="终审" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="新会话复核整体成果" FontSize="12"/></StackPanel>
+              <StackPanel Margin="10,0"><TextBlock FontSize="12" Foreground="#82DAD6" FontFamily="Consolas" Text="01  /  PLAN"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="规划" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="交叉评议与人工审批" FontSize="12" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Margin="10,0"><TextBlock FontSize="12" Foreground="#A9B9FF" FontFamily="Consolas" Text="02  /  BUILD"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="实施" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="分阶段实施与测试" FontSize="12" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Margin="10,0"><TextBlock FontSize="12" Foreground="#82DAD6" FontFamily="Consolas" Text="03  /  REVIEW"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="复审" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="逐项核实，按需返工" FontSize="12" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Margin="10,0"><TextBlock FontSize="12" Foreground="#82DAD6" FontFamily="Consolas" Text="04  /  AUDIT"/><TextBlock FontSize="14" FontWeight="SemiBold" Text="终审" Margin="0,8,0,0"/><TextBlock Foreground="#95A9B8" Margin="0,5,0,0" Text="新会话复核整体成果" FontSize="12" TextWrapping="Wrap"/></StackPanel>
             </UniformGrid>
           </StackPanel>
         </ScrollViewer>

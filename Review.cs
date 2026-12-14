@@ -11,7 +11,12 @@ public sealed class Criterion
     public string Code { get; set; } = "";
     public string Title { get; set; } = "";
     public string Evidence { get; set; } = "";
+    public int Group { get; set; } = 1;
+    public bool Codex { get; set; }
+    public string Owner { get; set; } = "";
+    public string Why { get; set; } = "";
     public bool Passed { get; set; }
+    public string ResolvedOwner() => !string.IsNullOrEmpty(Owner) ? Owner : (Codex ? "Codex" : "Antigravity");
 }
 
 public sealed partial class Session
@@ -29,9 +34,10 @@ public sealed partial class Session
 
     string Brief(string mission)
     {
-        string summary="\n当前验收项\n"+string.Join("\n",Cards.Select(card=>card.Code+" "+card.Title));
+        string summary="\n当前验收项\n"+string.Join("\n",Scope().Select(card=>card.Code+" "+card.Title));
         if(Command!="" && Next!=Stage.Audit)summary+="\n每轮实施后由 CYANHEM 运行的本地验证命令（仅供了解测试范围）："+Command;
         string protocol="\n如需人工介入，单独首行写 BLOCKED，另起一行写原因。"+(FormatWarning==""?"":"\n上次输出不合规，请修正。"+FormatWarning);
+        if(Adaptive)return Instruction(mission,protocol,summary);
         if(Next==Stage.Plan)
             return mission+protocol+"\n你是 Codex，只读规划负责人。核对当前项目，保留已有成果。首行写 PLAN，随后每行写一个可验证条件，格式为 AC1 | 条件，AC2 | 条件。编号从 1 连续，最多 12 项，每项不超过 140 字。最后另起一行写 STEPS，再换行给出有序实施步骤、涉及文件与测试方法。输出纯文本，不加代码围栏。";
         if(Next==Stage.Work)
@@ -60,6 +66,7 @@ public sealed partial class Session
             var fresh=new List<Criterion>();
             for(int number=1;number<split;number++)
             {
+                if(Adaptive){fresh.Add(ParseItem(rows[number],number,fresh));continue;}
                 var parts=rows[number].Split(new[]{'|'},2);
                 if(parts.Length!=2 || parts[0].Trim()!="AC"+number || string.IsNullOrWhiteSpace(parts[1]) || parts[1].Trim().Length>140)
                     throw new FormatException("验收项需连续编号，写为 AC1 | 条件，每项不超过 140 字。");
@@ -69,20 +76,28 @@ public sealed partial class Session
             Cards=fresh;
             Plan=string.Join("\n",rows.Skip(split+1));
             Advice=""; FormatWarning=""; PlannedRevision=version;
+            if(Adaptive)
+            {
+                Add(Actor(),Response==""?"里程碑计划":"裁决与修订",Tree()+"\n\n"+Plan);
+                if(Response=="")Next=Stage.Challenge;
+                else Ready();
+                return;
+            }
             Add("Codex","实施计划",string.Join("\n",Cards.Select(item=>item.Code+"  "+item.Title))+"\n\n"+Plan);
             Next=Stage.Work;
             if(ApprovePlan) Pause("计划已生成，确认后继续。");
             return;
         }
         bool audit=Next==Stage.Audit;
-        if(!audit && Next!=Stage.Review)throw new InvalidOperationException("阶段不支持审阅。");
-        if(Cards.Count==0 || rows.Length!=Cards.Count+1 || (rows[0]!="PASS" && rows[0]!="REVISE"))
+        var scope=Scope();
+        if(!Global() && Next!=Stage.Review)throw new InvalidOperationException("阶段不支持审阅。");
+        if(scope.Count==0 || rows.Length!=scope.Count+1 || (rows[0]!="PASS" && rows[0]!="REVISE"))
             throw new FormatException("首行只写 PASS 或 REVISE，后续每个验收编号必须恰好出现一次。");
         var seen=new Dictionary<string,string[]>();
         foreach(string row in rows.Skip(1))
         {
             var parts=row.Split(new[]{'|'},3).Select(part=>part.Trim()).ToArray();
-            if(parts.Length!=3 || !Cards.Any(card=>card.Code==parts[0]) || seen.ContainsKey(parts[0])
+            if(parts.Length!=3 || !scope.Any(card=>card.Code==parts[0]) || seen.ContainsKey(parts[0])
                 || (parts[1]!="OK" && parts[1]!="FIX") || parts[2].Length<2)
                 throw new FormatException("每行写 AC编号 | OK 或 FIX | 依据，不可缺项或重复。");
             seen.Add(parts[0],parts);
@@ -91,21 +106,27 @@ public sealed partial class Session
         if(pass!=(rows[0]=="PASS"))throw new FormatException("结论与验收清单冲突，请重新检查。");
         if(version!=Revision || PlannedRevision!=Revision)
         {
-            Add("Codex","旧目标检查",reply);
+            Add(Actor(),"旧目标检查",reply);
             Replan();
             return;
         }
-        foreach(var item in Cards)
+        foreach(var item in scope)
         {
             item.Passed=seen[item.Code][1]=="OK";
             item.Evidence=seen[item.Code][2];
         }
         Advice=reply; FormatWarning="";
-        Add("Codex",audit?"独立终审":pass?"逐项通过":"需要返工",string.Join("\n",Cards.Select(item=>
+        Add(Actor(),audit?"独立终审":Next==Stage.Special?Phase():pass?"逐项通过":"需要返工",string.Join("\n",scope.Select(item=>
             (item.Passed?"✓  ":"×  ")+item.Code+"   "+item.Evidence)));
         if(!pass)
         {
-            Rework(string.Join(",",Cards.Where(card=>!card.Passed).Select(card=>card.Code)));
+            if(Adaptive && Global())
+            {
+                Current=scope.First(card=>!card.Passed).Group;
+                Lens=0;
+                foreach(var pending in Cards.Where(card=>card.Group>Current))pending.Passed=false;
+            }
+            Rework(string.Join(",",scope.Where(card=>!card.Passed).Select(card=>card.Code)));
             return;
         }
         if(Command!="" && !LastCheck.StartsWith("通过 · ",StringComparison.Ordinal))
@@ -114,6 +135,7 @@ public sealed partial class Session
             Pause("缺少本地验证结果，请继续运行验证。");
             return;
         }
+        if(Adaptive){Advance();return;}
         if(Deep && !audit){Next=Stage.Audit;return;}
         Next=Stage.Done; Active=false; Reason=audit?"独立终审通过":"全部验收项通过";
     }
@@ -122,6 +144,7 @@ public sealed partial class Session
     {
         Repeat=gap==LastGap?Repeat+1:1;
         LastGap=gap;
+        Reworks++;
         Round++;
         Next=Stage.Work;
         if(Repeat>=3)

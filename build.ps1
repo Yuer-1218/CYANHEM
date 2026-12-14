@@ -4,11 +4,11 @@ $ErrorActionPreference = 'Stop'
 if ($Name -notmatch '^[A-Za-z0-9_-]+$') { throw 'Use a simple file name.' }
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $references = [Microsoft.CodeAnalysis.MetadataReference[]]@(
-    foreach ($assembly in 'mscorlib','System','System.Core','System.Web.Extensions','System.Xaml','System.Windows.Forms','System.Drawing','System.Xml','WPF\PresentationCore','WPF\WindowsBase','WPF\PresentationFramework') {
+    foreach ($assembly in 'mscorlib','System','System.Core','System.Security','System.Web.Extensions','System.Xaml','System.Windows.Forms','System.Drawing','System.Xml','WPF\PresentationCore','WPF\WindowsBase','WPF\PresentationFramework') {
         [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile((Join-Path $framework "$assembly.dll"))
     }
 )
-$units = if ($Test) { @('Workflow.cs','Review.cs','CommandLine.cs','Workspace.cs','tests\Workflow.Tests.cs') } else { @('Workflow.cs','Review.cs','CommandLine.cs','Workspace.cs') }
+$units = if ($Test) { @('Workflow.cs','Review.cs','Adaptive.cs','ProjectData.cs','DeepSeekApi.cs','CommandLine.cs','Workspace.cs','tests\Workflow.Tests.cs') } else { @('Workflow.cs','Review.cs','Adaptive.cs','ProjectData.cs','DeepSeekApi.cs','CommandLine.cs','Workspace.cs') }
 $trees = [Microsoft.CodeAnalysis.SyntaxTree[]]@(
     foreach ($unit in $units) {
         $path = Join-Path $PSScriptRoot $unit

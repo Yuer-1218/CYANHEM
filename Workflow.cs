@@ -7,7 +7,7 @@ using System.Web.Script.Serialization;
 
 namespace CYANHEM;
 
-public enum Stage { Plan, Work, Review, Done, Verify, Audit }
+public enum Stage { Plan, Work, Review, Done, Verify, Audit, Challenge, Approval, Special }
 public enum Decision { Pass, Revise, Blocked }
 
 public sealed class Message
@@ -17,7 +17,7 @@ public sealed class Message
     public string Label { get; set; } = "";
     public long Time { get; set; } = DateTime.UtcNow.Ticks;
     [ScriptIgnore] public string Stamp => "第 "+Round+" 轮    "+new DateTime(Time,DateTimeKind.Utc).ToLocalTime().ToString("HH:mm");
-    [ScriptIgnore] public string Color => Role=="Antigravity"?"#70D8B6":Role=="Codex"?"#A2B1FF":Role=="你"?"#E3E9F2":"#DBB782";
+    [ScriptIgnore] public string Color => Role=="Antigravity"?"#70D8B6":Role=="Codex"?"#A2B1FF":Role=="DeepSeek"?"#64C5FF":Role=="你"?"#E3E9F2":"#DBB782";
     public int Round { get; set; }
 }
 
@@ -51,13 +51,15 @@ public sealed partial class Session
     public int LastRound() => BatchStart + Limit - 1;
     public void BeginBatch()
     {
+        if(Next==Stage.Approval || (Adaptive && ApprovePlan && Next==Stage.Work && ApprovedRevision!=Revision))
+            throw new InvalidOperationException("尚未批准当前计划。");
         if (Round > LastRound()) BatchStart=Round;
         Reason="";
         Active=true;
     }
     public string Phase() => Next switch
     {
-        Stage.Plan => "规划", Stage.Work => "执行", Stage.Review => "复审", Stage.Verify => "本地验证", Stage.Audit => "终审", _ => "完成"
+        Stage.Challenge=>"方案评议",Stage.Approval=>"人工审阅",Stage.Special=>"专项 · "+(Lens>=0 && Lens<Focus.Count?Focus[Lens]:"复核"),Stage.Plan => "规划", Stage.Work => "执行", Stage.Review => "复审", Stage.Verify => "本地验证", Stage.Audit => "终审", _ => "完成"
     };
 
     public void Add(string role, string label, string body)
@@ -78,6 +80,8 @@ public sealed partial class Session
     public void Replan()
     {
         if (Next == Stage.Done) Round++;
+        Current=1; Lens=0; ApprovedRevision=-1; PlannedRevision=-1; Response=""; Baseline=""; Repeat=0; LastGap="";
+        if(Adaptive){Plan="";Advice="";Report="";}
         Cards.Clear(); LastCheck=""; FormatWarning="";
         Next = Stage.Plan;
         Reason = "已收到补充，将重新规划。";
@@ -104,9 +108,9 @@ public sealed partial class Session
         {
             Next = AfterWork();
             Report = "执行中断，可能有部分改动。先核查现状，列出还需完成的工作。";
-            reason += Next==Stage.Verify?" 继续时先运行本地验证。":" 继续时由 Codex 先检查现有改动。";
+            reason += Next==Stage.Verify?" 继续时先运行本地验证。":" 继续时由 "+Actor()+" 先检查现有改动。";
         }
-        if (!interruptedWork && Next==Stage.Plan && PlannedRevision != Revision)
+        if (!interruptedWork && (Next==Stage.Plan || Next==Stage.Challenge) && PlannedRevision != Revision)
             Replan();
         Pause(reason);
     }
@@ -124,8 +128,9 @@ public sealed partial class Session
         if (Revision>0) mission += "\n【用户补充，较新的要求优先】\n" +
             string.Join("\n", Messages.Where(item => item.Label == "补充").Select(item => item.Body));
         mission += "\n【当前轮次及本批截止轮次】" + Round + " / " + LastRound();
-        if(Structured && Next==Stage.Audit)return Brief(mission);
-        if (Plan.Length > 0) mission += "\n【Codex 计划及验收条件】\n" + Clip(Plan, 6500);
+        if(Structured && (Global() || (Adaptive && Next==Stage.Review)))return Brief(mission);
+        if(Adaptive && !string.IsNullOrWhiteSpace(Preferences) && (Next==Stage.Plan || Next==Stage.Challenge))mission+="\n【用户分工偏好（供评估）】\n"+Preferences;
+        if (Plan.Length > 0) mission += "\n【" + (Adaptive ? Lead() : "Codex") + " 计划及验收条件】\n" + Clip(Plan, 6500);
         if (Advice.Length > 0) mission += "\n【最近一次审阅】\n" + Clip(Advice, 4800);
         if (Report.Length > 0) mission += "\n【上次执行报告，需独立核实】\n" + Clip(Report, 5400);
         if (!Structured && Next==Stage.Review && FormatWarning.Length>0)
@@ -163,7 +168,7 @@ public sealed partial class Session
     {
         reply = reply.Trim();
         if (string.IsNullOrEmpty(reply)) throw new FormatException("没有收到有效答复。");
-        var role = Next == Stage.Work ? "Antigravity" : "Codex";
+        var role = Actor();
         var first = reply.Split('\n')[0].Trim();
         if (first == "BLOCKED")
         {
@@ -176,7 +181,7 @@ public sealed partial class Session
         if (Next==Stage.Verify) throw new InvalidOperationException("本地验证只接受进程退出码。");
         if (Structured && Next!=Stage.Work)
         {
-            try { ReadDecision(reply,sentRevision); }
+            try { if(Next==Stage.Challenge)Challenge(reply,sentRevision); else ReadDecision(reply,sentRevision); }
             catch(FormatException error) { FormatWarning=error.Message; Add(role,"格式异常",reply); throw; }
             return;
         }
@@ -219,7 +224,7 @@ public sealed partial class Session
         {
             if ((Next == Stage.Review || Next==Stage.Verify) && Plan.Length > 0)
             {
-                Reason = "发现了新的要求，Codex 正在先核查现有改动。";
+                Reason = "发现了新的要求，" + Actor() + " 正在先核查现有改动。";
                 return;
             }
             Replan(); Reason = "";
@@ -276,7 +281,8 @@ public sealed class Archive
                     if (session == null || !Guid.TryParseExact(session.Id,"N",out _) ||
                         session.Id != Path.GetFileNameWithoutExtension(path) || string.IsNullOrWhiteSpace(session.Goal)
                         || session.Command==null || session.Command.Length>640 || session.Cards==null || session.Cards.Count>12
-                        || session.Cards.Any(card=>card?.Code==null || card.Title==null || card.Evidence==null)
+                        || session.Focus==null || session.Points==null || (session.Next==Stage.Special && (session.Lens<0 || session.Lens>=session.Focus.Count))
+                        || session.Cards.Any(card=>card?.Code==null || card.Title==null || card.Evidence==null || card.Why==null)
                         || session.Messages == null || session.Messages.Count>20000
                         || session.Goal.Length>5000 || session.Directory.Length>4096
                         || session.LiveLog.Length>6000 || !Enum.IsDefined(typeof(Stage),session.Next))
@@ -296,6 +302,13 @@ public sealed class Archive
     {
         var doc = new StringBuilder().AppendLine("# " + data.Title()).AppendLine().AppendLine(data.Directory);
         if(data.Demo)doc.AppendLine().AppendLine("离线演示记录，未调用模型。");
+        var breakdown=new List<string>();
+        if(data.CodexCalls>0)breakdown.Add("Codex "+data.CodexCalls);
+        if(data.AgyCalls>0)breakdown.Add("Antigravity "+data.AgyCalls);
+        if(data.DeepSeekCalls>0)breakdown.Add("DeepSeek "+data.DeepSeekCalls);
+        string callText=breakdown.Count>0?$"（{string.Join(" / ",breakdown)}）":"";
+        doc.AppendLine().AppendLine($"- 模式：{(data.Adaptive?data.PairLabel():"Codex 指导 Antigravity")} · 状态：{data.Phase()} · 第 {data.Round} 轮 · 调用 {data.Calls} 次{callText} · 返工 {data.Reworks} 次");
+        if(data.Adaptive && data.Cards.Count>0) doc.AppendLine().AppendLine("## 里程碑与分工").AppendLine().AppendLine(data.Tree());
         foreach (var entry in data.Messages)
             doc.AppendLine().AppendLine($"## {entry.Role} · {entry.Label} · 第 {entry.Round} 轮").AppendLine().AppendLine(entry.Body);
         return doc.ToString();
