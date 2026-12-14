@@ -2,8 +2,11 @@
 
 # CYANHEM
 
+<p><strong>简体中文</strong> &nbsp;|&nbsp; <a href="README.en.md">English</a></p>
+
 **自由选择 A 指导 B（Codex / Antigravity / DeepSeek API）**<br/>
-中文 Windows 多模型协作桌面工具：规划评议、人工审批、分阶段实施、本地验证、交叉复审与独立终审。
+中文 Windows 多模型协作桌面工具：规划评议、人工审批、分阶段实施、本地验证、交叉复审与独立终审。<br/>
+<sub><em>Selectable A-guides-B multi-model coding workbench for Windows with peer challenge, human approval, local tests, cross-review, and independent audit.</em></sub>
 
 <p>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-161E26?style=flat-square&logo=windows&logoColor=78E7E0" alt="Windows 10/11"/>
