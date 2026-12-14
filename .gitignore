@@ -1,0 +1,12 @@
+*.exe
+*.pdb
+*.bak
+*.tmp
+.env*
+.vs/
+bin/
+obj/
+settings.json
+sessions/
+tests/*.png
+*-live-*/
