@@ -66,7 +66,7 @@ public static class DeepSeekApi
         string cleaned = string.IsNullOrWhiteSpace(url) ? DeepSeekConfig.DefaultBaseUrl : url.Trim().TrimEnd('/');
         if (!Uri.TryCreate(cleaned, UriKind.Absolute, out Uri parsed) ||
             (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
-            throw new InvalidOperationException("DeepSeek 接口地址必须以 http:// 或 https:// 开头。");
+            throw new InvalidOperationException(I18n.T("DeepSeek Base URL must start with http:// or https://.","DeepSeek 接口地址必须以 http:// 或 https:// 开头。"));
         return cleaned;
     }
 
@@ -113,7 +113,7 @@ public static class DeepSeekApi
         {
             stop.ThrowIfCancellationRequested();
             if (error.Status == WebExceptionStatus.Timeout)
-                throw new TimeoutException("DeepSeek API 请求超时，已自动停止。");
+                throw new TimeoutException(I18n.T("DeepSeek API request timed out and was stopped.","DeepSeek API 请求超时，已自动停止。"));
             if (error.Status == WebExceptionStatus.RequestCanceled)
                 throw new OperationCanceledException(stop);
             int code = 0;
@@ -130,14 +130,14 @@ public static class DeepSeekApi
             }
             string clean = Session.Clip(RedactWithKey(string.IsNullOrWhiteSpace(detail) ? error.Message : detail, apiKey), 420);
             if (code == 401 || code == 403)
-                throw new InvalidOperationException($"DeepSeek API 密钥无效或无权限（HTTP {code}），请在运行设置中核对 API Key。");
+                throw new InvalidOperationException(I18n.T($"Invalid DeepSeek API key or unauthorized (HTTP {code}). Check Settings.",$"DeepSeek API 密钥无效或无权限（HTTP {code}），请在运行设置中核对 API Key。"));
             if (code == 402)
-                throw new InvalidOperationException($"DeepSeek 账户余额不足（HTTP 402 · insufficient balance / quota）：{clean}");
+                throw new InvalidOperationException(I18n.T($"DeepSeek insufficient balance (HTTP 402 · quota): {clean}",$"DeepSeek 账户余额不足（HTTP 402 · insufficient balance / quota）：{clean}"));
             if (code == 429)
-                throw new InvalidOperationException($"DeepSeek API 触发速率或额度限制（HTTP 429 · rate limit）：{clean}");
+                throw new InvalidOperationException(I18n.T($"DeepSeek rate or quota limit reached (HTTP 429 · rate limit): {clean}",$"DeepSeek API 触发速率或额度限制（HTTP 429 · rate limit）：{clean}"));
             if (code > 0)
-                throw new HttpStatusException(code, $"DeepSeek API 返回 HTTP {code} · {clean}");
-            throw new IOException("无法连接 DeepSeek API · " + clean);
+                throw new HttpStatusException(code, $"DeepSeek API HTTP {code} · {clean}");
+            throw new IOException(I18n.T("Cannot reach DeepSeek API · ","无法连接 DeepSeek API · ") + clean);
         }
     }
 
@@ -150,7 +150,7 @@ public static class DeepSeekApi
     public static Task<string> TestConnection(DeepSeekConfig config, CancellationToken stop) => Task.Run(() =>
     {
         if (string.IsNullOrWhiteSpace(config?.ApiKey))
-            throw new InvalidOperationException("请先填写 DeepSeek API Key，或设置环境变量 DEEPSEEK_API_KEY。");
+            throw new InvalidOperationException(I18n.T("Enter a DeepSeek API Key or set DEEPSEEK_API_KEY first.","请先填写 DeepSeek API Key，或设置环境变量 DEEPSEEK_API_KEY。"));
         string raw = HttpJson("GET", Endpoint(config.BaseUrl, "/models"), config.ApiKey.Trim(), null, 15000, stop);
         var parsed = Json().DeserializeObject(raw) as Dictionary<string, object>;
         var names = new List<string>();
@@ -162,30 +162,32 @@ public static class DeepSeekApi
                     names.Add(idObj.ToString());
             }
         }
-        return names.Count > 0 ? "连接成功 · 可用模型：" + string.Join(", ", names.Take(6)) : "连接成功 · 接口响应正常";
+        return names.Count > 0
+            ? I18n.T("Connected · Models: ","连接成功 · 可用模型：") + string.Join(", ", names.Take(6))
+            : I18n.T("Connected · Endpoint OK","连接成功 · 接口响应正常");
     }, stop);
 
     public static string ResolveWorkspacePath(string root, string relative, bool forWrite)
     {
         string rootFull = ProjectData.NormalizePath(root);
-        if (string.IsNullOrWhiteSpace(rootFull)) throw new InvalidOperationException("无效工作区目录。");
+        if (string.IsNullOrWhiteSpace(rootFull)) throw new InvalidOperationException(I18n.T("Invalid workspace directory.","无效工作区目录。"));
         string rel = (relative ?? "").Trim();
         if (rel == "" || rel == ".")
         {
-            if (forWrite) throw new InvalidOperationException("写入文件路径不能为空。");
+            if (forWrite) throw new InvalidOperationException(I18n.T("Target file path cannot be empty.","写入文件路径不能为空。"));
             return rootFull;
         }
-        if (Path.IsPathRooted(rel)) throw new UnauthorizedAccessException("禁止访问工作区之外的绝对路径：" + rel);
+        if (Path.IsPathRooted(rel)) throw new UnauthorizedAccessException(I18n.T("Absolute paths outside workspace are blocked: ","禁止访问工作区之外的绝对路径：") + rel);
         string combined = Path.GetFullPath(Path.Combine(rootFull, rel));
         string prefix = rootFull.EndsWith("\\", StringComparison.Ordinal) ? rootFull : rootFull + "\\";
         bool inside = string.Equals(combined, rootFull, StringComparison.OrdinalIgnoreCase)
             || combined.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-        if (!inside) throw new UnauthorizedAccessException("禁止越出项目目录访问：" + rel);
+        if (!inside) throw new UnauthorizedAccessException(I18n.T("Path escapes project directory: ","禁止越出项目目录访问：") + rel);
         string tail = combined.Length > rootFull.Length ? combined.Substring(rootFull.Length).TrimStart('\\', '/') : "";
         if (forWrite && (string.Equals(tail, ".git", StringComparison.OrdinalIgnoreCase)
             || tail.StartsWith(".git\\", StringComparison.OrdinalIgnoreCase)
             || tail.StartsWith(".git/", StringComparison.OrdinalIgnoreCase)))
-            throw new UnauthorizedAccessException("禁止直接修改 .git 目录。");
+            throw new UnauthorizedAccessException(I18n.T("Modifying .git directory directly is blocked.","禁止直接修改 .git 目录。"));
         return combined;
     }
 
@@ -350,7 +352,7 @@ public static class DeepSeekApi
     static string BuildSnapshotFallback(string root)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("【工作区文件概览（回退只读快照）】");
+        sb.AppendLine(I18n.T("[Workspace Snapshot (read-only fallback)]","【工作区文件概览（回退只读快照）】"));
         string listing = ListFiles(root, "", 80);
         sb.AppendLine(listing);
         string rootFull = ProjectData.NormalizePath(root);
@@ -466,9 +468,9 @@ public static class DeepSeekApi
         int timeoutMinutes, TimeSpan runRemaining, Action<string> progress, CancellationToken stop, TimeSpan? idleLimit)
     {
         if (config == null || string.IsNullOrWhiteSpace(config.ApiKey))
-            throw new InvalidOperationException("未配置 DeepSeek API Key。请在「运行设置」中填写 API Key，或配置环境变量 DEEPSEEK_API_KEY。");
+            throw new InvalidOperationException(I18n.T("DeepSeek API Key not configured. Enter it in Settings or set DEEPSEEK_API_KEY.","未配置 DeepSeek API Key。请在「运行设置」中填写 API Key，或配置环境变量 DEEPSEEK_API_KEY。"));
         if (!Directory.Exists(directory))
-            throw new DirectoryNotFoundException("项目目录已移动或不可访问。");
+            throw new DirectoryNotFoundException(I18n.T("Project directory is missing or inaccessible.","项目目录已移动或不可访问。"));
 
         string apiKey = config.ApiKey.Trim();
         string model = string.IsNullOrWhiteSpace(config.Model) ? DeepSeekConfig.DefaultModel : config.Model.Trim();
@@ -479,13 +481,15 @@ public static class DeepSeekApi
 
         string overview = Session.Clip(ListFiles(directory, "", 80), 3500);
         string sysPrompt = writing
-            ? "你是 DeepSeek 协作实施者。你可以通过提供的受限工作区工具读取和修改当前项目目录内的文件，禁止编造未实际修改的结果。完成后严格按要求给出简洁报告。"
-            : "你是 DeepSeek 只读架构与审阅专家。你可以调用提供的只读工具检查当前项目文件与 git diff，严禁编造未读取过的文件内容。最终答复必须严格遵守用户提示中的输出协议格式，不加多余文字或代码围栏。";
+            ? I18n.T("You are DeepSeek builder. Use the workspace-sandboxed file tools to inspect and edit files strictly within the project directory. Never fabricate edits. Report results concisely.",
+                "你是 DeepSeek 协作实施者。你可以通过提供的受限工作区工具读取和修改当前项目目录内的文件，禁止编造未实际修改的结果。完成后严格按要求给出简洁报告。")
+            : I18n.T("You are DeepSeek read-only architect and reviewer. Use the read-only tools to inspect actual project files and git diff. Never fabricate file contents. Follow the exact output protocol with no extra text or code fences.",
+                "你是 DeepSeek 只读架构与审阅专家。你可以调用提供的只读工具检查当前项目文件与 git diff，严禁编造未读取过的文件内容。最终答复必须严格遵守用户提示中的输出协议格式，不加多余文字或代码围栏。");
 
         var messages = new List<Dictionary<string, object>>
         {
             new() { ["role"] = "system", ["content"] = sysPrompt },
-            new() { ["role"] = "user", ["content"] = prompt + "\n\n【当前工作区文件列表（供快速定位）】\n" + overview }
+            new() { ["role"] = "user", ["content"] = prompt + I18n.T("\n\n[Workspace File Overview]\n","\n\n【当前工作区文件列表（供快速定位）】\n") + overview }
         };
 
         var serializer = Json();
@@ -498,7 +502,7 @@ public static class DeepSeekApi
             stop.ThrowIfCancellationRequested();
             TimeSpan remaining = runRemaining - clock.Elapsed;
             if (remaining <= TimeSpan.Zero)
-                throw new TimeoutException("本次自动协作达到设置的运行时限。");
+                throw new TimeoutException(I18n.T("Single-run duration limit reached.","本次自动协作达到设置的运行时限。"));
             int reqMs = (int)Math.Min(int.MaxValue / 2, Math.Max(3000, Math.Min(remaining.TotalMilliseconds, perCallLimit.TotalMilliseconds)));
 
             var payload = new Dictionary<string, object>
@@ -508,7 +512,7 @@ public static class DeepSeekApi
             };
             if (useTools) payload["tools"] = tools;
 
-            progress?.Invoke($"DeepSeek ({model}) 正在处理（第 {turn + 1} 步）");
+            progress?.Invoke(I18n.T($"DeepSeek ({model}) working (step {turn + 1})",$"DeepSeek ({model}) 正在处理（第 {turn + 1} 步）"));
             string raw;
             try
             {
@@ -519,19 +523,20 @@ public static class DeepSeekApi
                     || ex.Message.IndexOf("function", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 if (writing)
-                    throw new InvalidOperationException("当前 DeepSeek 模型或接口不支持工具调用，无法直接写入项目文件。请切换为 deepseek-chat 或 deepseek-reasoner，或将 DeepSeek 设为只读指导方。");
+                    throw new InvalidOperationException(I18n.T("This DeepSeek model/endpoint does not support tool calling and cannot edit workspace files directly. Switch to deepseek-chat / deepseek-reasoner or use DeepSeek as read-only Guide.",
+                        "当前 DeepSeek 模型或接口不支持工具调用，无法直接写入项目文件。请切换为 deepseek-chat 或 deepseek-reasoner，或将 DeepSeek 设为只读指导方。"));
                 useTools = false;
                 messages[1]["content"] = prompt + "\n\n" + BuildSnapshotFallback(directory);
-                progress?.Invoke("当前接口不支持工具调用，改用只读文件快照重试");
+                progress?.Invoke(I18n.T("Endpoint does not support tools; retrying with read-only workspace snapshot","当前接口不支持工具调用，改用只读文件快照重试"));
                 continue;
             }
 
             var rootObj = serializer.DeserializeObject(raw) as Dictionary<string, object>;
             if (rootObj == null || !rootObj.TryGetValue("choices", out object choicesObj) || !(choicesObj is object[] choices) || choices.Length == 0)
-                throw new InvalidOperationException("DeepSeek API 返回格式异常，缺少 choices。");
+                throw new InvalidOperationException(I18n.T("Invalid DeepSeek API response: missing choices.","DeepSeek API 返回格式异常，缺少 choices。"));
             var firstChoice = choices[0] as Dictionary<string, object>;
             var msg = firstChoice != null && firstChoice.TryGetValue("message", out object msgObj) ? msgObj as Dictionary<string, object> : null;
-            if (msg == null) throw new InvalidOperationException("DeepSeek API 返回格式异常，缺少 message。");
+            if (msg == null) throw new InvalidOperationException(I18n.T("Invalid DeepSeek API response: missing message.","DeepSeek API 返回格式异常，缺少 message。"));
 
             string content = msg.TryGetValue("content", out object cObj) && cObj != null ? Convert.ToString(cObj) : "";
             string reasoning = msg.TryGetValue("reasoning_content", out object rObj) && rObj != null ? Convert.ToString(rObj) : null;
@@ -557,7 +562,7 @@ public static class DeepSeekApi
                     var fn = call.TryGetValue("function", out object fnObj) ? fnObj as Dictionary<string, object> : null;
                     string fnName = fn != null && fn.TryGetValue("name", out object nObj) && nObj != null ? Convert.ToString(nObj) : "";
                     string fnArgs = fn != null && fn.TryGetValue("arguments", out object aObj) && aObj != null ? Convert.ToString(aObj) : "";
-                    progress?.Invoke("DeepSeek 调用工具 · " + fnName);
+                    progress?.Invoke(I18n.T("DeepSeek tool · ","DeepSeek 调用工具 · ") + fnName);
                     string toolResult = Session.Clip(ExecuteTool(directory, writing, fnName, fnArgs, stop), 16000);
                     messages.Add(new Dictionary<string, object>
                     {
@@ -570,12 +575,12 @@ public static class DeepSeekApi
             }
 
             if (string.IsNullOrWhiteSpace(content))
-                throw new InvalidOperationException("DeepSeek API 未返回有效文本结果。");
+                throw new InvalidOperationException(I18n.T("DeepSeek API returned empty text.","DeepSeek API 未返回有效文本结果。"));
             if (content.Length > 96000)
-                throw new InvalidOperationException("DeepSeek 输出异常过长，本轮暂不采纳。");
+                throw new InvalidOperationException(I18n.T("DeepSeek response exceeded safe length limit.","DeepSeek 输出异常过长，本轮暂不采纳。"));
             return RedactWithKey(content, apiKey).Trim();
         }
 
-        throw new InvalidOperationException("DeepSeek 单阶段工具调用步数达到上限（24 步），已安全暂停。");
+        throw new InvalidOperationException(I18n.T("DeepSeek reached max tool steps (24) for a single stage and paused safely.","DeepSeek 单阶段工具调用步数达到上限（24 步），已安全暂停。"));
     }
 }

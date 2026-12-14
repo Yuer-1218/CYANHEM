@@ -1173,19 +1173,56 @@ public static class Runner
         }
     }
 
+    static void EnglishDefaultAndLocalizationTests()
+    {
+        Check("Default UI language is English",I18n.Lang==I18n.English && !I18n.IsZh);
+        var s=new Session { Goal="Add task filters",Directory=Path.GetTempPath(),Adaptive=true,Structured=true,Dynamic=true,Deep=true,Primary="DeepSeek",Secondary="Antigravity",Limit=4 };
+        s.Focus.Add("UI");
+        s.Add(I18n.RoleYou,I18n.T("Goal","任务目标"),s.Goal);
+        Check("English prompt uses English instructions and protocol",s.Prompt().Contains("Respond in English") && s.Prompt().Contains("Lead Planner (DeepSeek)"));
+        Check("English pair label and phase",s.PairLabel()=="DeepSeek guides Antigravity" && s.Phase()=="Plan");
+        s.BeginBatch();
+        s.Accept("PLAN\nAC1 | M1 | AGY | UI controls | Filter list and preserve order\nSTEPS\nImplement filters.",0);
+        Check("English challenge prompt",s.Next==Stage.Challenge && s.Prompt().Contains("independent technical advisor (Antigravity)"));
+        s.Accept("AGREE\nLooks solid.",0);
+        s.Accept("Implemented filters.",0);
+        Check("English review prompt requires inspecting screenshots for UI",s.Prompt().Contains("actually inspecting rendered screenshots"));
+        s.Accept("PASS\nAC1 | OK | Verified filters.",0);
+        Check("English special lens translates cleanly",s.Next==Stage.Special && s.Phase()=="Lens · UI");
+
+        // Cross-language persistence: create in ZH, switch to EN mid-session and continue cleanly
+        I18n.Lang=I18n.Chinese;
+        var cross=new Session { Goal="跨语言测试",Directory=Path.GetTempPath(),Structured=true,Adaptive=true,Command="exit 0" };
+        cross.Add("你","任务目标",cross.Goal);
+        cross.Note("中文补充");
+        cross.BeginBatch();
+        cross.Accept("PLAN\nAC1 | M1 | AGY | 实现 | 验证跨语言\nSTEPS\n实现",1);
+        cross.Accept("AGREE\n同意",1);
+        cross.Accept("完成",1);
+        cross.Verify(0,"ok",1);
+        Check("Chinese verify sets passed status",I18n.IsPassCheck(cross.LastCheck));
+        I18n.Lang=I18n.English;
+        Check("Switching to English preserves Chinese notes in prompt and passes Verify check",
+            cross.Prompt().Contains("中文补充") && cross.Next==Stage.Review);
+        cross.Accept("PASS\nAC1 | OK | Verified after switching to English.",1);
+        Check("Session completes cleanly after switching EN/ZH mid-run",cross.Next==Stage.Done && Archive.Markdown(cross).Contains("Pair:"));
+        I18n.Lang=I18n.English;
+    }
+
     static void LoadDesktop(bool render)
     {
+        I18n.Lang=I18n.English;
         var layout=(Window)XamlReader.Load(XmlReader.Create(new StringReader(Layout.Xaml)));
         try
         {
-            Check("中文 WPF 界面可以载入",layout.Title.Contains("协作工作室"));
-            Check("主界面有足够宽度呈现侧栏与检查面板",layout.Width>=1300 && layout.MinWidth>=1100);
-            Check("左侧导航已接入历史会话",layout.FindName("SessionList") is ListBox);
-            Check("主窗口已接入消息记录",layout.FindName("Messages") is ItemsControl);
-            Check("任务提供暂停、补充、恢复控制",layout.FindName("SendButton") is Button && layout.FindName("PauseButton") is Button && layout.FindName("RunButton") is Button);
-            Check("计划及审阅面板已连接",layout.FindName("PlanText") is TextBlock && layout.FindName("ReviewText") is TextBlock);
-            Check("审批提示横幅与检查点隐私提示已接入",layout.FindName("ApprovalBanner") is Border && layout.FindName("PointsWarning") is TextBlock);
-            Check("A 指导 B 模型选择器与一键互换按钮已接入",layout.FindName("PrimaryModel") is ComboBox && layout.FindName("SecondaryModel") is ComboBox && layout.FindName("SwapModelsButton") is Button);
+            Check("English WPF layout loads cleanly",layout.Title.Contains("Collaboration Studio"));
+            Check("Main window has sufficient width for sidebar and inspector",layout.Width>=1300 && layout.MinWidth>=1100);
+            Check("Sidebar session list connected",layout.FindName("SessionList") is ListBox);
+            Check("Conversation message list connected",layout.FindName("Messages") is ItemsControl);
+            Check("Task controls connected",layout.FindName("SendButton") is Button && layout.FindName("PauseButton") is Button && layout.FindName("RunButton") is Button);
+            Check("Plan and review panels connected",layout.FindName("PlanText") is TextBlock && layout.FindName("ReviewText") is TextBlock);
+            Check("Approval banner and checkpoint warning connected",layout.FindName("ApprovalBanner") is Border && layout.FindName("PointsWarning") is TextBlock);
+            Check("A-guides-B selector, swap button, and language toggle connected",layout.FindName("PrimaryModel") is ComboBox && layout.FindName("SecondaryModel") is ComboBox && layout.FindName("SwapModelsButton") is Button && layout.FindName("LangButton") is Button);
         }
         finally { layout.Content=null; }
         var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
@@ -1193,18 +1230,19 @@ public static class Runner
         try
         {
             var loaded=new MainWindow(desktopRoot);
-            Check("桌面主窗口可以在 STA 环境中初始化",loaded.Title.Contains("协作工作室") && loaded.Content is Grid);
-            Check("首页启用人工审批和动态分工",((CheckBox)loaded.ControlNamed("Gate")).IsChecked==true && ((CheckBox)loaded.ControlNamed("Dynamic")).IsChecked==true);
-            Check("独立终审默认开启",((CheckBox)loaded.ControlNamed("DeepMode")).IsChecked==true);
-            Check("公开版默认禁用全权限",!new Session().ApproveTools);
+            Check("MainWindow initializes in English by default",loaded.Title.Contains("Collaboration Studio") && ((TextBlock)loaded.ControlNamed("HeroTitle")).Text=="What would you like to build?" && loaded.Content is Grid);
+            Check("Welcome defaults enable Human Approval and Dynamic Split",((CheckBox)loaded.ControlNamed("Gate")).IsChecked==true && ((CheckBox)loaded.ControlNamed("Dynamic")).IsChecked==true);
+            Check("Independent Audit enabled by default",((CheckBox)loaded.ControlNamed("DeepMode")).IsChecked==true);
+            Check("Public build disables full auto-approve by default",!new Session().ApproveTools);
             var primaryCombo=(ComboBox)loaded.ControlNamed("PrimaryModel");
             var secondaryCombo=(ComboBox)loaded.ControlNamed("SecondaryModel");
             var swapBtn=(Button)loaded.ControlNamed("SwapModelsButton");
-            Check("默认组合为 Codex 指导 Antigravity",(string)primaryCombo.SelectedItem=="Codex" && (string)secondaryCombo.SelectedItem=="Antigravity");
+            var langBtn=(Button)loaded.ControlNamed("LangButton");
+            Check("Default pair is Codex guides Antigravity",(string)primaryCombo.SelectedItem=="Codex" && (string)secondaryCombo.SelectedItem=="Antigravity");
             swapBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check("一键互换切换为 Antigravity 指导 Codex",(string)primaryCombo.SelectedItem=="Antigravity" && (string)secondaryCombo.SelectedItem=="Codex");
+            Check("Swap button switches to Antigravity guides Codex",(string)primaryCombo.SelectedItem=="Antigravity" && (string)secondaryCombo.SelectedItem=="Codex");
             primaryCombo.SelectedItem="DeepSeek";
-            Check("首页选择 DeepSeek 指导方生效",(string)primaryCombo.SelectedItem=="DeepSeek" && (string)secondaryCombo.SelectedItem=="Codex");
+            Check("Selecting DeepSeek as Guide (A) works",(string)primaryCombo.SelectedItem=="DeepSeek" && (string)secondaryCombo.SelectedItem=="Codex");
             if(render) RenderVisual((FrameworkElement)loaded.Content,"welcome-deepseek",1270,760,96);
             primaryCombo.SelectedItem="Codex";
             secondaryCombo.SelectedItem="Antigravity";
@@ -1221,7 +1259,21 @@ public static class Runner
                 pts.IsChecked=false;
             }
 
-            // 启动新版自适应演示：先到达人工审阅阶段
+            // Switch live to Simplified Chinese, verify persistence, render Chinese preview, then switch back to English
+            langBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("Clicking language toggle switches live UI to Chinese",I18n.IsZh && loaded.Title.Contains("协作工作室") && ((TextBlock)loaded.ControlNamed("HeroTitle")).Text=="今天想完成什么？");
+            if(render) RenderVisual((FrameworkElement)loaded.Content,"welcome-zh",1270,760,96);
+            var settingsZh=new SettingsWindow(12,45,8,true,true,false,480,25,true,"gpt-5.4","","deepseek-reasoner",DeepSeekConfig.DefaultBaseUrl,true,false,"",I18n.Chinese);
+            Check("Settings window switches to Chinese and reports language",settingsZh.Title=="运行设置" && settingsZh.SelectedLanguage==I18n.Chinese);
+            if(render) RenderWindow(settingsZh,"settings-zh",644,740,96);
+            settingsZh.Close();
+            var reloadedZh=new MainWindow(desktopRoot);
+            Check("Chinese language preference persists across restart",reloadedZh.Title.Contains("协作工作室") && I18n.IsZh);
+            reloadedZh.Close();
+            langBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("Clicking language toggle again restores English",!I18n.IsZh && loaded.Title.Contains("Collaboration Studio"));
+
+            // Run adaptive demo in English default mode: reaches Human Approval gate first
             var run=(Button)loaded.ControlNamed("RunButton");
             var send=(Button)loaded.ControlNamed("SendButton");
             void PumpUntil(Func<bool> predicate,int seconds)
@@ -1237,64 +1289,61 @@ public static class Runner
 
             loaded.Dispatcher.BeginInvoke(new Action(()=>((Button)loaded.ControlNamed("DemoButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
             PumpUntil(()=>loaded.SelectedSession?.Next==Stage.Approval && !loaded.SelectedSession.Active,20);
-            Check("新版演示在规划评议后停在人工审阅",loaded.SelectedSession?.Next==Stage.Approval && !loaded.SelectedSession.Active);
-            Check("审批页显示批准与退回按钮及横幅",(string)run.Content=="批准并实施  →" && (string)send.Content=="退回修改" && ((FrameworkElement)loaded.ControlNamed("ApprovalBanner")).Visibility==Visibility.Visible);
+            Check("Adaptive demo pauses at Human Approval after challenge",loaded.SelectedSession?.Next==Stage.Approval && !loaded.SelectedSession.Active);
+            Check("Approval screen shows English Approve & Build / Request Changes and banner",(string)run.Content=="Approve & Build  →" && (string)send.Content=="Request Changes" && ((FrameworkElement)loaded.ControlNamed("ApprovalBanner")).Visibility==Visibility.Visible);
             int callsWhileWaiting=loaded.SelectedSession.Calls;
-            PumpUntil(()=>false,1); // 等待 1 秒确认不自动放行、不新增调用
-            Check("等待审批期间不自动推进也不新增模型调用",loaded.SelectedSession.Next==Stage.Approval && loaded.SelectedSession.Calls==callsWhileWaiting);
+            PumpUntil(()=>false,1);
+            Check("Waiting at approval makes zero extra model calls",loaded.SelectedSession.Next==Stage.Approval && loaded.SelectedSession.Calls==callsWhileWaiting);
             if(render)
             {
                 RenderVisual((FrameworkElement)loaded.Content,"approval",1270,760,96);
                 RenderVisual((FrameworkElement)loaded.Content,"approval-compact",1080,640,120);
             }
 
-            // 批准并继续走完换人实施、交叉复审、专项界面否决返工和独立终审
             loaded.Dispatcher.BeginInvoke(new Action(()=>run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
-            PumpUntil(()=>(string)run.Content=="已完成",30);
-            Console.WriteLine("演示结束状态 "+run.Content+" · "+((TextBlock)loaded.ControlNamed("StateText")).Text);
-            Check("新版界面演示完成换人实施、专项否决返工与独立终审",
-                (string)run.Content=="已完成" &&
+            PumpUntil(()=>(string)run.Content=="Done",30);
+            Console.WriteLine("Demo final state: "+run.Content+" · "+((TextBlock)loaded.ControlNamed("StateText")).Text);
+            Check("Adaptive demo completes role switch, UI lens rework, and final audit",
+                (string)run.Content=="Done" &&
                 ((ProgressBar)loaded.ControlNamed("Meter")).Value==100 &&
                 loaded.SelectedSession.CodexCalls>0 &&
                 loaded.SelectedSession.AgyCalls>0 &&
                 loaded.SelectedSession.Reworks>=1);
             if(render) RenderVisual((FrameworkElement)loaded.Content,"conversation",1270,760,96);
 
-            // 渲染设置窗口与记忆检查点窗口
-            var settings=new SettingsWindow(12,45,8,true,true,false,480,25,true,"gpt-5.4","","deepseek-reasoner",DeepSeekConfig.DefaultBaseUrl,true,false,"");
-            Check("自动工具批准、调用预算与模型配置可在设置中独立控制",settings.ApproveTools && settings.CallBudget==25 && settings.CodexModel=="gpt-5.4" && settings.DeepSeekModel=="deepseek-reasoner");
+            var settings=new SettingsWindow(12,45,8,true,true,false,480,25,true,"gpt-5.4","","deepseek-reasoner",DeepSeekConfig.DefaultBaseUrl,true,false,"",I18n.English);
+            Check("Settings window controls tool approval, budget, models, and language",settings.ApproveTools && settings.CallBudget==25 && settings.CodexModel=="gpt-5.4" && settings.DeepSeekModel=="deepseek-reasoner" && settings.SelectedLanguage==I18n.English);
             if(render)
             {
-                RenderWindow(settings,"settings",636,740,96);
+                RenderWindow(settings,"settings",644,740,96);
                 RenderWindow(settings,"settings-compact",560,520,120);
             }
             settings.Close();
 
-            // 构造含匹配记忆与检查点的会话，测试项目记忆与检查点窗口渲染
             string previewRoot=Path.Combine(desktopRoot,"preview");
             var archive=new Archive(Path.Combine(previewRoot,"sessions"));
             string sampleProj=Path.Combine(previewRoot,"repo");
             Directory.CreateDirectory(sampleProj);
             var doneMem=new Session
             {
-                Directory=sampleProj,Goal="为任务列表增加筛选状态与排序",Memory=true,Adaptive=true,Structured=true,Next=Stage.Done,
-                Plan="采用纯函数 FilterTasks 保持原有列表顺序",Report="已完成筛选与单元测试",Updated=DateTime.UtcNow.AddHours(-2).Ticks
+                Directory=sampleProj,Goal="Add task list status filters and sorting",Memory=true,Adaptive=true,Structured=true,Next=Stage.Done,
+                Plan="Implemented pure FilterTasks helper preserving original order",Report="Completed filters and unit tests",Updated=DateTime.UtcNow.AddHours(-2).Ticks
             };
-            doneMem.Add("Codex","需要返工","空列表缺少一键重置按钮");
+            doneMem.Add("Codex","Rework","Empty state was missing a one-click reset button");
             archive.Save(doneMem);
             var activeMem=new Session
             {
-                Directory=sampleProj,Goal="优化任务列表筛选性能与空状态提示",Memory=true,Adaptive=true,Structured=true,Snapshots=true,
-                Next=Stage.Approval,Plan="M1 复用 FilterTasks，M2 优化空状态"
+                Directory=sampleProj,Goal="Optimize task list filter performance and empty state",Memory=true,Adaptive=true,Structured=true,Snapshots=true,
+                Next=Stage.Approval,Plan="M1 reuse FilterTasks, M2 refine empty state"
             };
-            activeMem.Points.Add("实施前 · 12-14 22:30 · 0123456789abcdef0123456789abcdef01234567");
+            activeMem.Points.Add("Pre-build · 12-14 22:30 · 0123456789abcdef0123456789abcdef01234567");
             activeMem.Points.Add("M1 · 12-14 22:45 · fedcba9876543210fedcba9876543210fedcba98");
-            activeMem.Add("你","任务目标",activeMem.Goal);
+            activeMem.Add("You","Goal",activeMem.Goal);
             archive.Save(activeMem);
             var historyHost=new MainWindow(previewRoot);
             historyHost.SelectSession(activeMem);
             var memWin=historyHost.CreateHistoryWindow(activeMem);
-            Check("项目记忆与检查点窗口可构造并匹配同项目历史",ProjectData.Recall(activeMem,new[]{doneMem}).Contains("FilterTasks"));
+            Check("Memory & Checkpoints dialog renders matching same-project history",ProjectData.Recall(activeMem,new[]{doneMem}).Contains("FilterTasks"));
             if(render) RenderWindow(memWin,"memory",680,600,96);
             memWin.Close();
             historyHost.Close();
@@ -1317,7 +1366,7 @@ public static class Runner
         session.Add("你","任务目标",goal);
         try
         {
-            Check("实际联调前确认两个 CLI 均已登录",CommandLine.Login("codex")=="已登录" && CommandLine.Login("agy")=="已登录");
+            Check("实际联调前确认两个 CLI 均已登录",CommandLine.IsSignedIn(CommandLine.Login("codex")) && CommandLine.IsSignedIn(CommandLine.Login("agy")));
             DateTime started=DateTime.UtcNow;
             while(session.Active && session.Next!=Stage.Done && session.Round<=session.Limit)
             {
@@ -1354,6 +1403,8 @@ public static class Runner
                 Console.OutputEncoding=new System.Text.UTF8Encoding(false);
                 return FakeCommand(args);
             }
+            EnglishDefaultAndLocalizationTests();
+            I18n.Lang=I18n.Chinese;
             SmokeWorkflow();
             Batches();
             DeepFlow();
@@ -1368,13 +1419,14 @@ public static class Runner
             Interruptions();
             FailureModes();
             StoreRecovery();
+            I18n.Lang=I18n.English;
             LoadDesktop(args.Contains("--render"));
             if(args.Contains("--live-smoke"))
             {
                 Console.WriteLine("Starting approved live smoke test in a new empty temporary folder.");
                 LiveSmoke().GetAwaiter().GetResult();
             }
-            Console.WriteLine("通过 "+checks+" 项检查。");
+            Console.WriteLine("Passed "+checks+" offline checks.");
             return 0;
         }
         catch(Exception error)

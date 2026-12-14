@@ -35,7 +35,7 @@ public sealed partial class Session
     public List<string> Points { get; set; } = new();
     public string Baseline { get; set; } = "";
     public int ApprovedRevision { get; set; } = -1;
-    public string ClockLimit() => Minutes>0? Minutes+" 分钟":Hours+" 小时";
+    public string ClockLimit() => Minutes>0 ? Minutes+I18n.T(" min"," 分钟") : Hours+I18n.T(" hr"," 小时");
     public TimeSpan Budget() => Minutes>0?TimeSpan.FromMinutes(Minutes):TimeSpan.FromHours(Hours);
     public bool BudgetExceeded() => CallBudget>0 && Calls>=CallBudget;
     public void RecordCall(string actor)
@@ -55,7 +55,7 @@ public sealed partial class Session
     public static string Other(string name) => name=="Codex"?"Antigravity":"Codex";
     public string Partner() => NormalizeProvider(Secondary)!="" ? Secondary : Other(Lead());
     public string[] Participants() => new[]{Lead(),Partner()}.Distinct().ToArray();
-    public string PairLabel() => Lead()+" 指导 "+Partner();
+    public string PairLabel() => Lead()+I18n.T(" guides "," 指导 ")+Partner();
     public string ModelOf(string provider) =>
         provider=="Codex" ? CodexModel : provider=="Antigravity" ? AgyModel : provider=="DeepSeek" ? DeepSeekModel : "";
     public string DisplayActor(string provider)
@@ -73,7 +73,7 @@ public sealed partial class Session
     public string Actor() => Next switch
     {
         Stage.Plan=>Lead(), Stage.Challenge=>Partner(), Stage.Work=>Worker(),
-        Stage.Verify=>"本机",Stage.Approval=>"你", Stage.Done=>"系统",
+        Stage.Verify=>I18n.RoleLocal, Stage.Approval=>I18n.RoleYou, Stage.Done=>I18n.RoleSystem,
         Stage.Special=>Dynamic && Cards.Select(card=>card.ResolvedOwner()).Distinct().Count()>1 && Lens%2==1 ? Worker() : ReviewerFor(Worker()),
         _=>ReviewerFor(Worker())
     };
@@ -83,13 +83,14 @@ public sealed partial class Session
         "M"+group.Key+"   "+group.First().ResolvedOwner()+" · "+group.First().Why+"\n"+
         string.Join("\n",group.Select(card=>"    "+card.Code+"   "+card.Title))));
     string[] AllowedTags() => Dynamic ? Participants().Select(TagOf).Distinct().ToArray() : new[]{TagOf(Partner())};
+
     public void ConfirmPlan()
     {
         if(Next!=Stage.Approval || Revision!=PlannedRevision || Cards.Count==0)
-            throw new InvalidOperationException("请重新检查当前计划。");
+            throw new InvalidOperationException(I18n.T("Please review the current plan before approving.","请重新检查当前计划。"));
         ApprovedRevision=Revision;
         Next=Stage.Work;
-        Add("你","批准计划",Tree());
+        Add(I18n.RoleYou,I18n.T("Plan Approved","批准计划"),Tree());
     }
 
     public void ApplyApprovalSetting(bool requireApproval)
@@ -101,7 +102,7 @@ public sealed partial class Session
             if(PlannedRevision==Revision && Cards.Count>0)
             {
                 Next=Stage.Approval;
-                Reason="已开启人工审阅，请批准当前计划后继续。";
+                Reason=I18n.T("Human approval enabled. Approve the current plan to continue.","已开启人工审阅，请批准当前计划后继续。");
             }
             else Replan();
         }
@@ -118,7 +119,7 @@ public sealed partial class Session
         Directory=full;
         Revision++;
         Replan();
-        Add("你","项目目录",Directory);
+        Add(I18n.RoleYou,I18n.T("Project Folder","项目目录"),Directory);
         return true;
     }
 
@@ -127,18 +128,18 @@ public sealed partial class Session
         Next=Stage.Work;
         if(!ApprovePlan)return;
         Next=Stage.Approval;
-        Pause("等待你审阅计划和分工。");
+        Pause(I18n.T("Waiting for your review of the plan and assignments.","等待你审阅计划和分工。"));
     }
 
     void Challenge(string reply,int version)
     {
         var rows=Rows(reply);
         if(rows.Length<2 || (rows[0]!="AGREE" && rows[0]!="CHANGE"))
-            throw new FormatException("首行写 AGREE 或 CHANGE，下一行写依据。");
+            throw new FormatException(I18n.T("Start with AGREE or CHANGE on the first line, followed by rationale.","首行写 AGREE 或 CHANGE，下一行写依据。"));
         if(version!=Revision || PlannedRevision!=Revision){Replan();return;}
         Response=Clip(reply,2000);
         FormatWarning="";
-        Add(Actor(),"方案评议",Response);
+        Add(Actor(),I18n.T("Peer Challenge","方案评议"),Response);
         if(rows[0]=="CHANGE"){Next=Stage.Plan;return;}
         Ready();
     }
@@ -146,8 +147,27 @@ public sealed partial class Session
     string Instruction(string mission,string protocol,string summary)
     {
         var allowed=AllowedTags();
-        string allowedText=string.Join(" 或 ",allowed);
+        string allowedText=string.Join(I18n.T(" or "," 或 "),allowed);
         string sampleTag=TagOf(Partner());
+        if(!I18n.IsZh)
+        {
+            if(Next==Stage.Plan)
+                return mission+protocol+"\nYou are the Lead Planner ("+Lead()+"), read-only. Inspect the workspace and break the task into 1 to 6 independently verifiable milestones, each with one or more acceptance criteria. "+
+                    (Dynamic?"Assign each milestone to "+allowedText+" based on strengths and preferences without self-bias. ":"Assign every milestone to "+sampleTag+". ")+
+                    "First line must be PLAN, followed by one row per criterion strictly formatted as: AC1 | M1 | "+sampleTag+" | Rationale | Verifiable condition. AC1..AC12 and M1..M6 must increase contiguously from 1; rows in the same milestone must be adjacent and share the same executor. Keep rationale <= 60 chars and condition <= 140 chars. Then put STEPS on its own line, followed by milestone steps, files, and tests. No code fences or extra text."+
+                    (Response==""?"":"\nPrevious assignment:\n"+Tree()+"\nPeer raised objections; adjudicate using actual workspace state and explain what was adopted or rejected in STEPS. For reference only:\n"+Response);
+            if(Next==Stage.Challenge)
+                return mission+protocol+"\n"+Tree()+"\nYou are the independent technical advisor ("+Partner()+"), read-only. Compare requirements against the workspace and challenge gaps, over-engineering, assignments, or verification. First line must be AGREE or CHANGE, followed by concrete evidence and actionable alternatives.";
+            if(Next==Stage.Work)
+                return mission+protocol+summary+"\nYou are responsible for implementing M"+Current+" (only the listed criteria). Preserve existing work, inspect current files first, apply changes, and run targeted tests. For UI or visual changes, generate inspectable rendered screenshots or visual evidence. Report changed paths, test evidence, and risks by AC code. Do not alter acceptance rules. Max 1500 chars.";
+            string lensLabel=Lens>=0 && Lens<Focus.Count?I18n.LensName(Focus[Lens]):"Review";
+            return mission+summary+protocol+"\nPerform an independent read-only review of actual and newly created files. "+
+                (Next==Stage.Special?"Special review focus: "+lensLabel+". Check all criteria. ":
+                 Next==Stage.Audit?"Independent final audit: re-verify original user goals, omissions, integration, regressions, and edge cases. ":
+                 "Verify only M"+Current+"; later milestones do not need to be complete yet. ")+
+                "For any UI or visual criterion, you may only mark OK after actually inspecting rendered screenshots or live visuals — never claim visual pass from source code alone; write FIX or BLOCKED if visuals cannot be inspected. "+
+                "Write BLOCKED if verification is impossible. First line must be PASS or REVISE. Subsequent lines must strictly follow: AC_CODE | OK or FIX | file path & evidence or fix. Include each listed AC code exactly once using ASCII pipes. Any FIX requires REVISE. No extra text.\nLocal verification log (for verification only):\n"+(LastCheck==""?"Not configured":Clip(LastCheck,1600));
+        }
         if(Next==Stage.Plan)
             return mission+protocol+"\n你是规划负责人（"+Lead()+"），只读检查项目。按依赖顺序分成 1 至 6 个可独立验证的里程碑，每个里程碑可含多个验收项。"+
                 (Dynamic?"结合任务特点与用户偏好选择每组执行者（可选 "+allowedText+"），避免偏袒自身。":"每组执行者固定 "+sampleTag+"。")+
@@ -158,7 +178,7 @@ public sealed partial class Session
         if(Next==Stage.Work)
             return mission+protocol+summary+"\n你负责实施 M"+Current+"，限当前列出的验收项。保留已有成果，先检查现场，再修复问题、修改文件、运行针对性测试。涉及界面或视觉改动时同步生成可核查的渲染截图或画面证据。按编号报告路径、测试证据和风险，不得变更验收规则，限 1500 字。";
         return mission+summary+protocol+"\n只读独立审查实际文件与新增文件。"+
-            (Next==Stage.Special?"专项复核："+(Lens>=0 && Lens<Focus.Count?Focus[Lens]:"复核")+"。核对全部编号。":
+            (Next==Stage.Special?"专项复核："+(Lens>=0 && Lens<Focus.Count?I18n.LensName(Focus[Lens]):"复核")+"。核对全部编号。":
              Next==Stage.Audit?"全局终审，重新核对用户原始目标、遗漏、集成、回归和边界情况。":
              "仅核验 M"+Current+"，不要求后续里程碑已完成。")+
             "涉及界面或视觉验收项时，只有实际查看了渲染截图或界面画面才能判 OK，仅看源码不得声称视觉验证通过；无法查看画面时写 FIX 或 BLOCKED 并说明。"+
@@ -174,11 +194,15 @@ public sealed partial class Session
         if(parts.Length!=5 || parts[0]!="AC"+number || !Regex.IsMatch(parts[1],"^M[1-6]$") ||
            !allowed.Contains(parts[2]) || parts[3].Length<1 ||
            parts[3].Length>60 || parts[4].Length<1 || parts[4].Length>140)
-            throw new FormatException("每行写 AC1 | M1 | "+string.Join("/",allowed)+" | 分工理由 | 验收条件，按编号连续排列。");
+            throw new FormatException(I18n.T(
+                "Each row must be AC1 | M1 | "+string.Join("/",allowed)+" | Rationale | Criterion, numbered contiguously.",
+                "每行写 AC1 | M1 | "+string.Join("/",allowed)+" | 分工理由 | 验收条件，按编号连续排列。"));
         int group=parts[1][1]-'0';
         string owner=ProviderOfTag(parts[2]);
         if(group<last || group>last+1 || (group==last && owner!=fresh.Last().ResolvedOwner()))
-            throw new FormatException("里程碑必须连续，同一组只能有一名执行者。");
+            throw new FormatException(I18n.T(
+                "Milestones must increase contiguously and share one executor per group.",
+                "里程碑必须连续，同一组只能有一名执行者。"));
         return new Criterion{Code=parts[0],Group=group,Codex=owner=="Codex",Owner=owner,Why=parts[3],Title=parts[4]};
     }
 
@@ -191,7 +215,7 @@ public sealed partial class Session
             {
                 Current++; Round++; Advice=""; Report=""; LastCheck="";
                 Next=Stage.Work;
-                if(Round>LastRound())Pause("本批轮次已用完，继续后开始下一里程碑。");
+                if(Round>LastRound())Pause(I18n.T("Batch round limit reached. Resume to start the next milestone.","本批轮次已用完，继续后开始下一里程碑。"));
                 return;
             }
             Lens=0;
@@ -203,6 +227,6 @@ public sealed partial class Session
             if(Deep){Next=Stage.Audit;return;}
         }
         Next=Stage.Done; Active=false;
-        Reason=Deep?"独立终审通过":"全部里程碑通过";
+        Reason=Deep?I18n.T("Independent audit passed","独立终审通过"):I18n.T("All milestones passed","全部里程碑通过");
     }
 }

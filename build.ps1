@@ -8,7 +8,7 @@ $references = [Microsoft.CodeAnalysis.MetadataReference[]]@(
         [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile((Join-Path $framework "$assembly.dll"))
     }
 )
-$units = if ($Test) { @('Workflow.cs','Review.cs','Adaptive.cs','ProjectData.cs','DeepSeekApi.cs','CommandLine.cs','Workspace.cs','tests\Workflow.Tests.cs') } else { @('Workflow.cs','Review.cs','Adaptive.cs','ProjectData.cs','DeepSeekApi.cs','CommandLine.cs','Workspace.cs') }
+$units = if ($Test) { @('I18n.cs','Workflow.cs','Review.cs','Adaptive.cs','ProjectData.cs','DeepSeekApi.cs','CommandLine.cs','Workspace.cs','tests\Workflow.Tests.cs') } else { @('I18n.cs','Workflow.cs','Review.cs','Adaptive.cs','ProjectData.cs','DeepSeekApi.cs','CommandLine.cs','Workspace.cs') }
 $trees = [Microsoft.CodeAnalysis.SyntaxTree[]]@(
     foreach ($unit in $units) {
         $path = Join-Path $PSScriptRoot $unit
