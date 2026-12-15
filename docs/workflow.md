@@ -17,9 +17,9 @@
 
 这些项目提供流程设计参考，运行时不需要安装它们。
 
-## v0.3.0 交接协议示例
+## v0.4.0 交接协议示例（跨平台 CLI + 可选 Windows 桌面版）
 
-主持方（默认 Codex，也可设为 Antigravity）生成里程碑与验收清单：
+主持方（A，默认 Codex，可自由选择 Codex / Antigravity / DeepSeek API）生成里程碑与验收清单：
 
 ```text
 PLAN
@@ -55,4 +55,4 @@ AC2 | FIX | 查看渲染截图发现空状态缺少一键重置按钮，请补�
 
 - 进度在阶段切换及运行期间定期以临时文件原子替换落盘，并保留 `.bak` 备份。执行中断后恢复时，优先运行本地验证或由另一端先核查现有改动。
 - 单次时限（分钟）、每批轮数、CLI/验证静默超时与总调用次数预算各自独立生效。检测到 429 / 限流 / 额度不足时安全暂停，并提示恢复后从当前检查点继续。
-- Git 检查点借助临时 `GIT_INDEX_FILE` 生成树对象并写入 `refs/cyanhem/<sessionId>/<hash>`，不修改真实暂存区，遵循 `.gitignore` 规则，恢复时写入 `%LOCALAPPDATA%\CYANHEM-Restored\<guid>`，不覆盖原项目文件。
+- Git 检查点借助临时 `GIT_INDEX_FILE` 生成树对象并写入 `refs/cyanhem/<sessionId>/<hash>`，不修改真实暂存区，遵循 `.gitignore` 规则，恢复时写入独立隔离目录（CLI 默认位于 `<CYANHEM_HOME>/restored/<id>`，Windows 桌面版位于 `%LOCALAPPDATA%\CYANHEM-Restored\<guid>`），不覆盖原项目文件。

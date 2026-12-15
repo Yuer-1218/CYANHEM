@@ -1,0 +1,40 @@
+{
+  "name": "cyanhem",
+  "version": "0.4.0",
+  "description": "Cross-platform CLI for selectable A-guides-B multi-model coding collaboration (Codex, Antigravity, DeepSeek API) with peer challenge, human approval, local verification, cross-review, and independent audit.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "cyanhem": "./bin/cyanhem.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/cyanhem.test.mjs",
+    "start": "node bin/cyanhem.mjs",
+    "demo": "node bin/cyanhem.mjs demo"
+  },
+  "keywords": [
+    "ai",
+    "cli",
+    "codex",
+    "antigravity",
+    "deepseek",
+    "code-review",
+    "multi-agent",
+    "developer-tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Yuer-1218/CYANHEM.git"
+  },
+  "homepage": "https://github.com/Yuer-1218/CYANHEM"
+}

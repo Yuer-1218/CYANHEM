@@ -6,8 +6,10 @@
 .vs/
 bin/
 obj/
+node_modules/
 settings.json
 sessions/
 tests/*.png
+desktop-win/tests/*.png
 *-live-*/
 CYANHEM-PLAN.md

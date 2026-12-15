@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  cli:
+    name: CLI (${{ matrix.os }} · Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['20']
+        include:
+          - os: ubuntu-latest
+            node: '18'
+          - os: ubuntu-latest
+            node: '22'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run zero-dependency CLI test suite
+        run: npm test
+      - name: Smoke test CLI executable (EN + ZH)
+        shell: bash
+        env:
+          CYANHEM_HOME: ${{ runner.temp }}/cyanhem-ci-home
+        run: |
+          node bin/cyanhem.mjs --version
+          node bin/cyanhem.mjs --help
+          node bin/cyanhem.mjs demo --auto-approve
+          node bin/cyanhem.mjs demo -a DeepSeek -b Antigravity --lang zh --auto-approve
+          node bin/cyanhem.mjs list
+      - name: Verify POSIX executable shebang
+        if: runner.os != 'Windows'
+        run: ./bin/cyanhem.mjs --version
+
+  windows-desktop:
+    name: Windows Desktop Studio (optional)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run desktop-win offline suite
+        shell: pwsh
+        working-directory: desktop-win
+        run: ./test.ps1
